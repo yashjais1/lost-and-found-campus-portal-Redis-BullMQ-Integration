@@ -1,0 +1,306 @@
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ----------------------------------------------------------------------------
+// Enums
+// ----------------------------------------------------------------------------
+
+enum Role {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum ItemStatus {
+  AVAILABLE
+  CLAIMED
+  HANDED_OVER
+  DISPOSED
+}
+
+enum LostStatus {
+  LOST
+  FOUND
+  CLOSED
+}
+
+enum MatchStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ClaimStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  SLOT_SELECTED
+  COMPLETED
+}
+
+enum SlotStatus {
+  AVAILABLE
+  FULL
+  CANCELLED
+}
+
+// ----------------------------------------------------------------------------
+// Models
+// ----------------------------------------------------------------------------
+
+model Campus {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users         User[]
+  itemReports   ItemReport[]
+  lostReports   LostReport[]
+  pickupSlots   PickupSlot[]
+  locations     Location[]
+  categories    Category[]
+}
+
+model User {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  email     String   @unique
+  password  String
+  name      String
+  role      Role     @default(USER)
+  campusId  String?  @db.ObjectId
+  campus    Campus?  @relation(fields: [campusId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  reportedItems     ItemReport[]     @relation("ItemReporter")
+  lostReports       LostReport[]
+  claimRequests     ClaimRequest[]
+  reviewedClaims    ClaimRequest[]   @relation("ClaimReviewer")
+  assignedClaims    ClaimRequest[]   @relation("ClaimSlotAssigner")
+  managedSlots      PickupSlot[]     @relation("SlotManagerAdmin")
+  handledHandovers  HandoverRecord[] @relation("HandoverAdmin")
+  receivedHandovers HandoverRecord[] @relation("HandoverUser")
+  notifications     Notification[]
+
+  @@index([campusId])
+}
+
+model Category {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  campusId  String   @db.ObjectId
+  campus    Campus   @relation(fields: [campusId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  itemReports ItemReport[]
+  lostReports LostReport[]
+
+  @@index([campusId])
+  @@unique([campusId, name])
+}
+
+model Location {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  campusId  String   @db.ObjectId
+  campus    Campus   @relation(fields: [campusId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  itemReports ItemReport[]
+  lostReports LostReport[]
+
+  @@index([campusId])
+}
+
+model ItemReport {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  title       String
+  description String
+  color       String?
+  brand       String?
+  status      ItemStatus @default(AVAILABLE)
+  dateFound   DateTime
+  images      String[]   @default([])
+
+  campusId    String     @db.ObjectId
+  campus      Campus     @relation(fields: [campusId], references: [id])
+  categoryId  String     @db.ObjectId
+  category    Category   @relation(fields: [categoryId], references: [id])
+  locationId  String     @db.ObjectId
+  location    Location   @relation(fields: [locationId], references: [id])
+  reporterId  String     @db.ObjectId
+  reporter    User       @relation("ItemReporter", fields: [reporterId], references: [id])
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  matchCandidates MatchCandidate[]
+  claimRequests   ClaimRequest[]
+  handoverRecords HandoverRecord[]
+
+  @@index([campusId])
+  @@index([categoryId])
+  @@index([locationId])
+  @@index([reporterId])
+  @@index([status])
+}
+
+model LostReport {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  title       String
+  description String
+  color       String?
+  brand       String?
+  status      LostStatus @default(LOST)
+  dateLost    DateTime
+  images      String[]   @default([])
+
+  userId      String     @db.ObjectId
+  user        User       @relation(fields: [userId], references: [id])
+  campusId    String     @db.ObjectId
+  campus      Campus     @relation(fields: [campusId], references: [id])
+  categoryId  String     @db.ObjectId
+  category    Category   @relation(fields: [categoryId], references: [id])
+  locationId  String     @db.ObjectId
+  location    Location   @relation(fields: [locationId], references: [id])
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  matchCandidates MatchCandidate[]
+  claimRequests   ClaimRequest[]
+
+  @@index([userId])
+  @@index([campusId])
+  @@index([categoryId])
+  @@index([locationId])
+  @@index([status])
+}
+
+model MatchCandidate {
+  id           String      @id @default(auto()) @map("_id") @db.ObjectId
+  score        Float
+  status       MatchStatus @default(PENDING)
+  
+  lostReportId String      @db.ObjectId
+  lostReport   LostReport  @relation(fields: [lostReportId], references: [id])
+  itemReportId String      @db.ObjectId
+  itemReport   ItemReport  @relation(fields: [itemReportId], references: [id])
+
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  claimRequests ClaimRequest[]
+
+  @@unique([lostReportId, itemReportId])
+  @@index([lostReportId])
+  @@index([itemReportId])
+}
+
+model ClaimRequest {
+  id                 String      @id @default(auto()) @map("_id") @db.ObjectId
+  status             ClaimStatus @default(SUBMITTED)
+  verificationAnswer String
+  reviewNotes        String?
+  reviewedAt         DateTime?
+  approvedAt         DateTime?
+  slotAssignedAt     DateTime?
+  completedAt        DateTime?
+
+  userId             String          @db.ObjectId
+  user               User            @relation(fields: [userId], references: [id])
+  lostReportId       String          @db.ObjectId
+  lostReport         LostReport      @relation(fields: [lostReportId], references: [id])
+  itemReportId       String          @db.ObjectId
+  itemReport         ItemReport      @relation(fields: [itemReportId], references: [id])
+  matchCandidateId   String?         @db.ObjectId
+  matchCandidate     MatchCandidate? @relation(fields: [matchCandidateId], references: [id])
+  pickupSlotId       String?         @db.ObjectId
+  pickupSlot         PickupSlot?     @relation(fields: [pickupSlotId], references: [id])
+  reviewedById       String?         @db.ObjectId
+  reviewedBy         User?           @relation("ClaimReviewer", fields: [reviewedById], references: [id])
+  slotAssignedById   String?         @db.ObjectId
+  slotAssignedBy     User?           @relation("ClaimSlotAssigner", fields: [slotAssignedById], references: [id])
+
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  handoverRecord HandoverRecord?
+
+  @@index([userId])
+  @@index([lostReportId])
+  @@index([itemReportId])
+  @@index([matchCandidateId])
+  @@index([pickupSlotId])
+  @@index([reviewedById])
+  @@index([slotAssignedById])
+  @@index([status])
+  @@unique([lostReportId, itemReportId])
+}
+
+model PickupSlot {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  startTime   DateTime
+  endTime     DateTime
+  capacity    Int
+  bookedCount Int        @default(0)
+  status      SlotStatus @default(AVAILABLE)
+
+  campusId    String     @db.ObjectId
+  campus      Campus     @relation(fields: [campusId], references: [id])
+  adminId     String     @db.ObjectId
+  admin       User       @relation("SlotManagerAdmin", fields: [adminId], references: [id])
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  claimRequests ClaimRequest[]
+
+  @@index([campusId])
+  @@index([adminId])
+  @@index([startTime])
+  @@index([status, startTime])
+}
+
+model HandoverRecord {
+  id             String       @id @default(auto()) @map("_id") @db.ObjectId
+  handoverTime   DateTime     @default(now())
+  signatureUrl   String?
+  notes          String?
+
+  claimRequestId String       @unique @db.ObjectId
+  claimRequest   ClaimRequest @relation(fields: [claimRequestId], references: [id])
+  itemReportId   String       @db.ObjectId
+  itemReport     ItemReport   @relation(fields: [itemReportId], references: [id])
+  adminId        String       @db.ObjectId
+  admin          User         @relation("HandoverAdmin", fields: [adminId], references: [id])
+  userId         String       @db.ObjectId // User who received the item
+  user           User         @relation("HandoverUser", fields: [userId], references: [id])
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  @@index([itemReportId])
+  @@index([adminId])
+  @@index([userId])
+}
+
+model Notification {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, isRead])
+}
